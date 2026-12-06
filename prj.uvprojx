@@ -725,6 +725,11 @@
               <FilePath>.\HW\HC05.h</FilePath>
             </File>
             <File>
+              <FileName>HC-SR04.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\HW\HC-SR04.c</FilePath>
+            </File>
+            <File>
               <FileName>Enc.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\HW\Enc.c</FilePath>

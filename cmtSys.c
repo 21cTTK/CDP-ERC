@@ -10,8 +10,10 @@
 #include "MPU6050.h"
 #include "HW_I2C.h"
 #include "PID.h"
+#include "HC-SR04.h"
 #include <string.h>
 
+volatile uint16_t tg_distCm;
 volatile float tg_yawReading;
 
 void CmtSys_Init()
@@ -48,6 +50,7 @@ void CmtSys_Init()
     }
 
     CmtSysTim_Init();
+    SR04_Init();
 
     /* Cleanup for startup */
     //...
@@ -61,6 +64,8 @@ void CmtSys_Update()
     uint32_t     nowMs;                             //!< cmtSys_TIM module: provides system time
     uint8_t      keyEvents[KEY_EV_COUNT];           //!< Keys module: @ref g_CurrKeyEV
     uint8_t      hc05RxFlag;                        //!< HC05 module: @ref HC05_RxFlag
+    uint16_t     distCm;
+    uint16_t     distFilteredCm;
     char         hc05Msg[HC05_UART_PACKET_MAXLEN];  //!< HC05 module: @ref HC05_RxPacket
     PidParams_t* speedPID[2];                   //!< PID module: @ref g_speedPID
     PidParams_t* offsetPID;
@@ -71,11 +76,23 @@ void CmtSys_Update()
     Key_GetEvents(keyEvents);
     hc05RxFlag = HC05_GetRxFlag();
 
+    distCm = SR04_GetDistance();
+    distFilteredCm = SR04_KalmanFilter(distCm);
+	tg_distCm = distFilteredCm;
+
     if(HC05_PidMsgTimeReached(nowMs) != 0U)
     {
         Enc_GetSpeedPidParams(0, &speedPID[0]);
         Enc_GetSpeedPidParams(1, &speedPID[1]);
         HC05_SendStringFormatted("%f,%f,%f\r\n", speedPID[0]->actual, etg_actualSet, speedPID[0]->output);
+
+        if((distFilteredCm > 1) && (distFilteredCm < 30))
+        {
+            if(distFilteredCm < 10)
+                HC05_SendStringFormatted("WARNING: %dcm to an obstable\r\n", distFilteredCm);
+            else
+                HC05_SendStringFormatted("Dist: %dcm\r\n", distFilteredCm);
+        }
 
         if(MPU6050_IsMsgReady() != 0U)
         {// yes! we got it; the yaw rate now lives in the MPU6050 offset PID's `actual`
