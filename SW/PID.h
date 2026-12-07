@@ -23,6 +23,7 @@ void PID_WriteGains(PidParams_t* paramsDst, float Kp, float Ki);
 void PID_WriteConfig(PidParams_t* paramsDst, float rampStep, float iTermClamp, float pTermClamp);
 void PID_WriteParams(PidParams_t* paramsDst, const PidParams_t* paramsSrc);
 void PID_CopyParams(PidParams_t* paramsDst, const PidParams_t* paramsSrc);
+void PID_ResetControl(PidParams_t* params);
 void PID_ClearParams(PidParams_t* params);
 
 #endif//__PID_H

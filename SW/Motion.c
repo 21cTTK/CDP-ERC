@@ -5,14 +5,18 @@
 #include "MPU6050.h"
 #include "PID.h"
 
-#define MOTION_OBSTACLE_STOP_CM 5U
+#define MOTION_INIT_OBSTACLE_DIST_CM 5U
 
+static uint16_t g_stopDist;         //!< dynamically adjust stop distance based on actual speed
 static volatile uint8_t g_isStop;   /* Also read by the TIM4 control loop. */
-static uint8_t g_obstacleClose;     //!< ...
+static uint8_t g_obstacleClose;     //!< 1 when the obstacle is close, \
+                                         meaning detected dist is below @ref g_stopDist ; \
+                                         0 otherwise
 
 /// @brief initialize the motion control (and motor)
 void Motion_Init(void)
 {
+    g_stopDist = MOTION_INIT_OBSTACLE_DIST_CM;
     Motor_Init();
 }
 
@@ -24,10 +28,12 @@ void Motion_SetStop(uint8_t stopState)
 
     if (stopState == 0U)
     {
-        if (g_obstacleClose == 0U)
-            g_isStop = 0U;
+        if (g_isStop != 0U)
+            (void)Motion_SetTargets(0.0f, 0.0f, 0.0f);
         return;
     }
+    if (g_isStop != 0U)
+        return;
 
     Enc_GetSpeedPidParams(0U, &left);
     Enc_GetSpeedPidParams(1U, &right);
@@ -40,8 +46,8 @@ void Motion_SetStop(uint8_t stopState)
     Motor_SetInput(dirInput);
     Motor_L_SetSpeed(0.0f);
     Motor_R_SetSpeed(0.0f);
-    PID_ClearParams(left);
-    PID_ClearParams(right);
+    PID_ResetControl(left);
+    PID_ResetControl(right);
     PID_ClearParams(yaw);
     __set_PRIMASK(irqMask);
 }
@@ -51,7 +57,7 @@ void Motion_SetStop(uint8_t stopState)
 /// @return 1 if an obstacle is close, 0 otherwise
 uint8_t Motion_UpdateObstacleDistance(uint16_t filteredCm)
 {
-    uint8_t close = (filteredCm < MOTION_OBSTACLE_STOP_CM);
+    uint8_t close = (filteredCm < g_stopDist);
     if (close == g_obstacleClose)
         return 0U;
 
@@ -83,6 +89,12 @@ uint8_t Motion_SetTargets(float leftRpm, float rightRpm, float yawDps)
     accepted = (g_obstacleClose == 0U || straightReverse);
     if (accepted)
     {
+        if (g_isStop != 0U)
+        {
+            /* Start the new command without torque accumulated during braking. */
+            PID_ResetControl(left);
+            PID_ResetControl(right);
+        }
         left->setPoint = leftRpm;
         right->setPoint = rightRpm;
         yaw->setPoint = yawDps;
@@ -100,9 +112,19 @@ uint8_t Motion_IsStopped(void)
 void Motion_SetSpeed(float *argv)
 {
     uint8_t dirInput[MOTOR_PIN_COUNT] = {0, 0, 0, 0};
+    float brakePWM[2];
 
     if (g_isStop != 0U)
-        return;
+    {
+        /* Only wheel feedback may drive the motors while STOP is latched. */
+        for (uint8_t i = 0U; i < 2U; i++)
+        {
+            PidParams_t *wheel;
+            Enc_GetSpeedPidParams(i, &wheel);
+            brakePWM[i] = wheel->output;
+        }
+        argv = brakePWM;
+    }
 
     if(argv[0] > 0.0f)
     { // L forward
@@ -112,7 +134,7 @@ void Motion_SetSpeed(float *argv)
     }
     else
     { // L backward
-        dirInput[0] = 1;
+        dirInput[0] = (g_isStop == 0U || argv[0] < 0.0f);
         dirInput[1] = 0;
         Motor_L_SetSpeed(-argv[0]);
     }
@@ -125,7 +147,7 @@ void Motion_SetSpeed(float *argv)
     }
     else
     { // R backward
-        dirInput[2] = 1;
+        dirInput[2] = (g_isStop == 0U || argv[1] < 0.0f);
         dirInput[3] = 0;
         Motor_R_SetSpeed(-argv[1]);
     }

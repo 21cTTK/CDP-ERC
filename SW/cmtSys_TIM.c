@@ -72,8 +72,13 @@ void CmtSysTim_ISR(void)
 		etg_actualSet = speedPID[0]->rampPoint;
 
 		shouldStop = Motion_IsStopped();
-		PID_Update(speedPID[0], shouldStop);
-		PID_Update(speedPID[1], shouldStop);
+		for (uint8_t i = 0U; i < 2U; i++)
+		{
+			/* Discard braking torque at rest or when the wheel reverses. */
+			if (shouldStop && speedPID[i]->actual * speedPID[i]->errorInt >= 0.0f)
+				speedPID[i]->errorInt = 0.0f;
+			PID_Update(speedPID[i], 0U);
+		}
 
 		// prevent accumulation of the trim: Update with trimmed value and reset to original value
 		if(shouldStop == 0U)
