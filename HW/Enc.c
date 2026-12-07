@@ -424,7 +424,9 @@ uint8_t Enc_SampleSpeed_SysTick(uint32_t nowMs)
 			
 			// Unified State Transfer / Output-ing procedure based on readings
 			// note that the signals are decided by curr state (`switch` above)
+			// At a zero target, a cached IC speed must agree with fresh encoder motion.
 			if(((fabsf(measuredRpm) >= sigLowRpm) &&
+			    (g_speedPID[i].setPoint != 0.0f || encRPM[i] * icRPM[i] > 0.0f) &&
 			    (fabsf(encCPS[i]) <= sigHighCps)))
 			{// measured abs val above the top of LOW zone AND below the bottom of HIGH zone --> hand over to IC
 				g_speedPID[i].actual = icRPM[i];
