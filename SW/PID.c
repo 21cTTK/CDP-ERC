@@ -33,7 +33,7 @@ void PID_Update(PidParams_t* params, uint8_t shouldStop)
     params->errorInt += currError;
 
     //clamp integrated error
-    float intClamp = params->iTermClamp / params->Ki;
+    float intClamp = params->Ki == 0.0f ? 0.0f : params->iTermClamp / params->Ki;
     if(fabsf(params->errorInt) > intClamp)
     {
         params->errorInt = intClamp * (params->errorInt > 0 ? 1 : -1);
@@ -97,6 +97,18 @@ void PID_CopyParams(PidParams_t* paramsDst, const PidParams_t* paramsSrc)
     }
 }
 
+/// @brief Reset all but actual point to zero
+/// @param params the @ref PidParams_t to reset
+void PID_ResetControl(PidParams_t *params)
+{
+    params->setPoint  = 0.0f;
+    params->rampPoint = 0.0f;
+    params->errorInt  = 0.0f;
+    params->output    = 0.0f;
+}
+
+/// @brief Nuke this whole param; gives a blank @ref PidParams_t
+/// @param paramsDst the @ref PidParams_t to nuke
 void PID_ClearParams(PidParams_t *paramsDst)
 {
     if(paramsDst != 0)
