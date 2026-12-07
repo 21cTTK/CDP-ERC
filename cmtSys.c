@@ -16,6 +16,16 @@
 volatile uint16_t tg_distCm;
 volatile float tg_yawReading;
 
+static void CmtSys_RunMotionCommand(uint32_t nowMs, char *name,
+                                    float leftRpm, float rightRpm, float yawDps)
+{
+    uint8_t accepted = Motion_SetTargets(leftRpm, rightRpm, yawDps);
+    LED_SetFlicker(nowMs, LED_CMD_EXEC, accepted ? 3U : 6U, 114U);
+    HC05_SendString("CMD:\"");
+    HC05_SendString(name);
+    HC05_SendString(accepted ? "\" - Y - Succeeded\r\n" : "\" - N - Obstacle too close\r\n");
+}
+
 void CmtSys_Init()
 {
     /* Module Init */
@@ -78,7 +88,12 @@ void CmtSys_Update()
 
     distCm = SR04_GetDistance();
     distFilteredCm = SR04_KalmanFilter(distCm);
-	tg_distCm = distFilteredCm;
+    tg_distCm = distFilteredCm;
+    if (distCm != 0U && Motion_UpdateObstacleDistance(distFilteredCm) != 0U)
+    {
+        LED_SetFlicker(nowMs, LED_CMD_EXEC, 3U, 114U);
+        HC05_SendStringFormatted("EMERGENCY STOP: obstacle at %d cm\r\n", (int)distFilteredCm);
+    }
 
     if(HC05_PidMsgTimeReached(nowMs) != 0U)
     {
@@ -126,9 +141,6 @@ void CmtSys_Update()
         HC05_GetRxPacket(hc05Msg);
         LED_SetFlicker(nowMs, (LEDslot)LED_MSG_RX, 3, 114);
 
-        float speedTarget[2] = {speedPID[0]->setPoint, speedPID[1]->setPoint};
-        float offsetTarget   = offsetPID->setPoint;
-
         if (strncmp(hc05Msg, "KP+", 3) == 0)
         {
             float newKP = HC05_ParseMsgFloat(hc05Msg + 3);
@@ -163,98 +175,40 @@ void CmtSys_Update()
         }
         else if (strcmp(hc05Msg, "MOTION+FORWARD") == 0)
         {
-            speedTarget[0] = 240.0f;
-            speedTarget[1] = 240.0f;
-            offsetTarget   = 0.0f;
-
-            Motion_SetStop(0);
-
-            LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 3, 114);
-            HC05_SendString("CMD:\"MOTION+FORWARD\" - Y - Succeeded\r\n");
+            CmtSys_RunMotionCommand(nowMs, hc05Msg, 240.0f, 240.0f, 0.0f);
         }
         else if (strncmp(hc05Msg, "FORWARD+", 8) == 0)
         {
             float newSpeed = HC05_ParseMsgFloat(hc05Msg + 8);
-            speedTarget[0] = newSpeed;
-            speedTarget[1] = newSpeed;
-            offsetTarget   = 0.0f;
-
-            Motion_SetStop(0);
-
-            LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 3, 114);
-            HC05_SendString("CMD:\"MOTION+FORWARD\" - Y - Succeeded\r\n");
+            CmtSys_RunMotionCommand(nowMs, "MOTION+FORWARD", newSpeed, newSpeed, 0.0f);
         }
         else if (strcmp(hc05Msg, "MOTION+LEFT") == 0)
         {
-            speedTarget[0] = -114.0f;
-            speedTarget[1] = 314.0f;
-            offsetTarget   = 114.0f;
-
-            Motion_SetStop(0);
-
-            LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 3, 114);
-            HC05_SendString("CMD:\"MOTION+LEFT\" - Y - Succeeded\r\n");
+            CmtSys_RunMotionCommand(nowMs, hc05Msg, -114.0f, 314.0f, 114.0f);
         }
         else if (strcmp(hc05Msg, "MOTION+RIGHT") == 0)
         {
-            speedTarget[0] = 114.0f;
-            speedTarget[1] = -314.0f;
-            offsetTarget   = -114.0f;
-
-            Motion_SetStop(0);
-
-            LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 3, 114);
-            HC05_SendString("CMD:\"MOTION+RIGHT\" - Y - Succeeded\r\n");
+            CmtSys_RunMotionCommand(nowMs, hc05Msg, 114.0f, -314.0f, -114.0f);
         }
         else if (strcmp(hc05Msg, "MOTION+BACKWARD") == 0)
         {
-            speedTarget[0] = -240.0f;
-            speedTarget[1] = -240.0f;
-            offsetTarget   = 0.0f;
-
-            Motion_SetStop(0);
-
-            LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 3, 114);
-            HC05_SendString("CMD:\"MOTION+BACKWARD\" - Y - Succeeded\r\n");
+            CmtSys_RunMotionCommand(nowMs, hc05Msg, -240.0f, -240.0f, 0.0f);
         }
         else if (strcmp(hc05Msg, "MOTION+STOP") == 0)
         {
-            speedTarget[0] = 0.0f;
-            speedTarget[1] = 0.0f;
-            offsetTarget   = 0.0f;
-
-            Motion_SetStop(1);
+            Motion_SetStop(1U);
 
             LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 3, 114);
             HC05_SendString("CMD:\"MOTION+STOP\" - Y - Succeeded\r\n");
         }
-		else if (strcmp(hc05Msg, "MOTION+PAUSE") == 0)
+        else if (strcmp(hc05Msg, "MOTION+PAUSE") == 0)
         {
-            speedTarget[0] = 0.0f;
-            speedTarget[1] = 0.0f;
-            offsetTarget   = 0.0f;
-
-            Motion_SetStop(0);
-
-            LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 3, 114);
-            HC05_SendString("CMD:\"MOTION+PAUSE\" - Y - Succeeded\r\n");
+            CmtSys_RunMotionCommand(nowMs, hc05Msg, 0.0f, 0.0f, 0.0f);
         }
         else
         {
             LED_SetFlicker(nowMs, (LEDslot)LED_CMD_EXEC, 6, 114);
             HC05_SendString("CMD:\"UNKNOWN.\" - N - Wtf is it even\r\n");
         }
-
-        PidParams_t tempPID[2];
-        PID_WriteParams(&tempPID[0], speedPID[0]);
-        PID_WriteParams(&tempPID[1], speedPID[1]);
-
-        tempPID[0].setPoint = speedTarget[0];
-        tempPID[1].setPoint = speedTarget[1];
-        PID_WriteParams(speedPID[0], &tempPID[0]);
-        PID_WriteParams(speedPID[1], &tempPID[1]);
-
-        //the yaw target MUST land in the offset PID, or the loop keeps regulating yaw to 0
-        offsetPID->setPoint = offsetTarget;
     }
 }
