@@ -101,9 +101,9 @@ void CmtSys_Update()
         Enc_GetSpeedPidParams(1, &speedPID[1]);
         HC05_SendStringFormatted("%f,%f,%f\r\n", speedPID[0]->actual, etg_actualSet, speedPID[0]->output);
 
-        if((distFilteredCm > 1) && (distFilteredCm < 30))
+        if((distFilteredCm > 1) && (distFilteredCm < 67))
         {
-            if(distFilteredCm < 10)
+            if(distFilteredCm < 38)
                 HC05_SendStringFormatted("WARNING: %dcm to an obstable\r\n", distFilteredCm);
             else
                 HC05_SendStringFormatted("Dist: %dcm\r\n", distFilteredCm);

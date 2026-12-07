@@ -5,9 +5,13 @@
 #include "MPU6050.h"
 #include "PID.h"
 
-#define MOTION_INIT_OBSTACLE_DIST_CM 5U
+#define MOTION_TARGET_GAP_CM         10.0f
+#define MOTION_CAL_TRIGGER_CM        25.0f  //!< trig dist of emergency stop used in the experiment
+// stupid OLS est on insufficent exp data gives y=429.8038 - 14.8474*x
+#define MOTION_OLS_EST_B     429.8038f
+#define MOTION_OLS_EST_A  (-14.8474f)
 
-static uint16_t g_stopDist;         //!< dynamically adjust stop distance based on actual speed
+static float g_stopDist;            //!< obstacle trigger distance in cm
 static volatile uint8_t g_isStop;   /* Also read by the TIM4 control loop. */
 static uint8_t g_obstacleClose;     //!< 1 when the obstacle is close, \
                                          meaning detected dist is below @ref g_stopDist ; \
@@ -16,7 +20,7 @@ static uint8_t g_obstacleClose;     //!< 1 when the obstacle is close, \
 /// @brief initialize the motion control (and motor)
 void Motion_Init(void)
 {
-    g_stopDist = MOTION_INIT_OBSTACLE_DIST_CM;
+    g_stopDist = MOTION_TARGET_GAP_CM;
     Motor_Init();
 }
 
@@ -57,7 +61,33 @@ void Motion_SetStop(uint8_t stopState)
 /// @return 1 if an obstacle is close, 0 otherwise
 uint8_t Motion_UpdateObstacleDistance(uint16_t filteredCm)
 {
-    uint8_t close = (filteredCm < g_stopDist);
+    uint8_t close;
+    /* Hold the trigger that caused the stop until the obstacle clears it. */
+    if (g_obstacleClose == 0U)
+    {
+        PidParams_t *left, *right;
+        float leftRpm, rightRpm;
+        uint32_t irqMask;
+        Enc_GetSpeedPidParams(0U, &left);
+        Enc_GetSpeedPidParams(1U, &right);
+
+        /* Read both wheels from the same TIM4 sample. */
+        irqMask = __get_PRIMASK();
+        __disable_irq();
+        leftRpm = left->actual;
+        rightRpm = right->actual;
+        __set_PRIMASK(irqMask);
+
+        const float forwardRpm = (leftRpm + rightRpm) * 0.5f;   // so I considered the L/R turning
+        // compute the result from y=ax+b --> x = (y-b)/a
+        const float gatAtCalib = (forwardRpm - MOTION_OLS_EST_B) /  
+                                               MOTION_OLS_EST_A;
+        const float triggerCm = MOTION_CAL_TRIGGER_CM + MOTION_TARGET_GAP_CM
+                                - gatAtCalib;
+        g_stopDist = triggerCm > MOTION_TARGET_GAP_CM ? triggerCm : MOTION_TARGET_GAP_CM;
+    }
+
+    close = (filteredCm < g_stopDist);
     if (close == g_obstacleClose)
         return 0U;
 

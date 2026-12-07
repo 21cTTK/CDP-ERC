@@ -17,7 +17,7 @@
  *       "wander" per second.  Tune 0.01 .. 0.1.
  *  - MAX_DT: gap (s) above which the state is stale -> re-seed. */
 #define SR04_KF_R                  	1.7891f
-#define SR04_KF_Q                  	0.0414f
+#define SR04_KF_Q                  	3891.0f
 #define SR04_KF_MAX_DT_S           	1.0f
 #define SR04_KF_INIT_P00            1.14514f * SR04_KF_R
 #define SR04_KF_INIT_P11   			(50.0f * 50.0f / 3.0f)  /* ±50 cm/s -> ≈ 833 */
